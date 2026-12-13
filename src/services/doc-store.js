@@ -5,7 +5,7 @@
  * client จำ seq ล่าสุดที่เห็นไว้ แล้วขอ "ทุกอย่างที่ seq > since" — ไม่ต้องเชื่อนาฬิกาเครื่องลูก
  * ชนกันระดับ record = batch ที่มาทีหลังชนะ (last-write-wins)
  */
-// db = pool (Express บน Render, scripts/*) หรือ connection เดียว (Worker ผ่าน Hyperdrive)
+// db = pool (scripts/*) หรือ connection เดียว (Worker ผ่าน Hyperdrive)
 // ไม่ require connection.js ที่นี่ เพราะไฟล์นั้นสร้าง pool + process.exit ตอนโหลด ใช้บน Workers ไม่ได้
 
 /** ขอ connection จาก db: pool → ยืมแล้วคืน · connection เดียว → ใช้ตรง ๆ ไม่ปิด (ผู้เรียกปิดเอง) */

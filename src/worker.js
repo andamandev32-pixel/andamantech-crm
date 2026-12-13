@@ -4,8 +4,7 @@
  * หน้าเว็บ (public/) เสิร์ฟจาก Workers Static Assets — ไม่ผ่านไฟล์นี้
  * ไฟล์นี้รับเฉพาะ /api/* (wrangler.jsonc → assets.run_worker_first)
  *
- * แทน src/server.js (Express บน Render) — route, ข้อความ error และ code เหมือนเดิมทุกตัว
- * เพราะหน้าเว็บอ่าน code อยู่ (NO_TOKEN, TOKEN_EXPIRED, NO_DOC ...)
+ * ข้อความ error และ code ห้ามเปลี่ยน เพราะหน้าเว็บอ่าน code อยู่ (NO_TOKEN, TOKEN_EXPIRED, NO_DOC ...)
  *
  * ฐานข้อมูล: MariaDB เดิม ผ่าน Hyperdrive (binding HYPERDRIVE)
  * Workers ใช้ I/O object ข้าม request ไม่ได้ จึงเปิด connection ต่อ request แล้วปิดตอนจบ
@@ -18,7 +17,7 @@ import store from './services/doc-store.js';
 
 const app = new Hono();
 
-// header เดียวกับที่ Express ใส่ (ฝั่งไฟล์ static อยู่ใน public/_headers)
+// header ของ /api/* (ฝั่งไฟล์ static อยู่ใน public/_headers)
 app.use('*', async (c, next) => {
     await next();
     c.header('X-Robots-Tag', 'noindex, nofollow');
@@ -46,7 +45,7 @@ async function withDb(c, fn) {
 
 /* ── auth ──────────────────────────────────────────────────── */
 
-/** '30d' / '12h' / '45m' / '3600' → วินาที (รูปแบบเดียวกับ expiresIn ของ jsonwebtoken ที่ใช้อยู่) */
+/** '30d' / '12h' / '45m' / '3600' → วินาที (ค่า JWT_EXPIRES ใน wrangler.jsonc) */
 function seconds(s) {
     const m = String(s || '30d').trim().match(/^(\d+)\s*([smhd]?)$/i);
     if (!m) return 30 * 86400;
@@ -66,7 +65,7 @@ function samePin(got, pin) {
 }
 
 function configError(c) {
-    // บน Render ใช้ process.exit ถ้าไม่ได้ตั้งค่า — Worker ไม่มี process ให้หยุด จึงตอบ 500 แทน
+    // Worker ไม่มี process ให้หยุดตอนเริ่ม จึงตอบ 500 ทุก request จนกว่าจะตั้ง secret
     if (!c.env.JWT_SECRET) return c.json({ error: 'server ยังไม่ได้ตั้ง JWT_SECRET', code: 'SERVER_CONFIG' }, 500);
     if (!c.env.CRM_PIN) return c.json({ error: 'server ยังไม่ได้ตั้ง CRM_PIN', code: 'SERVER_CONFIG' }, 500);
     return null;
@@ -78,8 +77,7 @@ async function requireAuth(c, next) {
     const h = c.req.header('Authorization') || '';
     if (!h.startsWith('Bearer ')) return c.json({ error: 'กรุณาใส่รหัสเข้าใช้งาน', code: 'NO_TOKEN' }, 401);
     try {
-        // HS256 + JWT_SECRET ค่าเดียวกับ Render → token ที่ทีมถืออยู่ใช้ต่อได้
-        // iat: false — jsonwebtoken (Express) ไม่ตรวจ iat ในอนาคต แต่ Hono ตรวจ ถ้าเปิดไว้ token ที่ออกจาก
+        // iat: false — Hono ตรวจ iat ในอนาคตเป็นค่าเริ่มต้น ถ้าเปิดไว้ token ที่ออกจาก
         // เครื่องที่นาฬิกาเร็วกว่า Cloudflare แม้ 1 วินาทีจะถูกปฏิเสธ (เจอตอนทดสอบบน workers.dev 13 ธ.ค. 69)
         c.set('user', await verify(h.slice(7), c.env.JWT_SECRET, { alg: 'HS256', iat: false }));
     } catch (err) {

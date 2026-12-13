@@ -1,7 +1,7 @@
 // AndamanTech CRM บน Cloudflare Workers — หน้าเว็บ (public/) + API (/api/*) ใน Worker ตัวเดียว
 // URL: https://andamantech-crm.andamantech-crm.workers.dev  (ปิดด้วย Cloudflare Access — ดู README หัวข้อ Deploy)
 //
-// secret ตั้งด้วย wrangler ไม่เก็บใน git (ค่าเดียวกับบน Render เพื่อให้ token เดิมใช้ต่อได้):
+// secret ตั้งด้วย wrangler ไม่เก็บใน git:
 //   npx wrangler secret put JWT_SECRET
 //   npx wrangler secret put CRM_PIN
 {
@@ -28,7 +28,7 @@
     { "binding": "HYPERDRIVE", "id": "7e054085323346199ec7ce31b66badb1" }
   ],
 
-  // จำกัดการเดา PIN ต่อ IP (แทน Map ในหน่วยความจำของ Express)
+  // จำกัดการเดา PIN ต่อ IP
   "ratelimits": [
     { "name": "PIN_LIMITER", "namespace_id": "4201", "simple": { "limit": 10, "period": 60 } }
   ],

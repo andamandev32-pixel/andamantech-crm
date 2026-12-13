@@ -21,15 +21,4 @@ const pool = mysql.createPool({
     enableKeepAlive: true,
 });
 
-async function testConnection() {
-    try {
-        const c = await pool.getConnection();
-        c.release();
-        return true;
-    } catch (err) {
-        console.error('❌ Database connection failed:', err.message);
-        return false;
-    }
-}
-
-module.exports = { pool, testConnection, DB_NAME };
+module.exports = { pool, DB_NAME };

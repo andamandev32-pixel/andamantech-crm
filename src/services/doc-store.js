@@ -5,7 +5,15 @@
  * client จำ seq ล่าสุดที่เห็นไว้ แล้วขอ "ทุกอย่างที่ seq > since" — ไม่ต้องเชื่อนาฬิกาเครื่องลูก
  * ชนกันระดับ record = batch ที่มาทีหลังชนะ (last-write-wins)
  */
-const { pool } = require('../database/connection');
+// db = pool (Express บน Render, scripts/*) หรือ connection เดียว (Worker ผ่าน Hyperdrive)
+// ไม่ require connection.js ที่นี่ เพราะไฟล์นั้นสร้าง pool + process.exit ตอนโหลด ใช้บน Workers ไม่ได้
+
+/** ขอ connection จาก db: pool → ยืมแล้วคืน · connection เดียว → ใช้ตรง ๆ ไม่ปิด (ผู้เรียกปิดเอง) */
+async function withConn(db, fn) {
+    if (typeof db.getConnection !== 'function') return fn(db);
+    const conn = await db.getConnection();
+    try { return await fn(conn); } finally { conn.release(); }
+}
 
 const COLLS = ['jobs', 'customers', 'contacts', 'activities', 'plans', 'discussions', 'owners'];
 
@@ -13,18 +21,18 @@ function parse(s, fallback) {
     try { return JSON.parse(s); } catch (e) { return fallback; }
 }
 
-async function firstDocId(conn) {
-    const [rows] = await (conn || pool).query('SELECT doc_id FROM crm_doc ORDER BY updated_at DESC LIMIT 1');
+async function firstDocId(db) {
+    const [rows] = await db.query('SELECT doc_id FROM crm_doc ORDER BY updated_at DESC LIMIT 1');
     return rows.length ? rows[0].doc_id : null;
 }
 
-async function loadDoc(docId) {
-    docId = docId || await firstDocId();
+async function loadDoc(db, docId) {
+    docId = docId || await firstDocId(db);
     if (!docId) return null;
-    const [docs] = await pool.query('SELECT * FROM crm_doc WHERE doc_id = ?', [docId]);
+    const [docs] = await db.query('SELECT * FROM crm_doc WHERE doc_id = ?', [docId]);
     if (!docs.length) return null;
     const d = docs[0];
-    const [rows] = await pool.query(
+    const [rows] = await db.query(
         'SELECT coll, data FROM crm_records WHERE doc_id = ? AND deleted = 0 ORDER BY coll, seq, id', [docId]);
     const records = {};
     COLLS.forEach(c => { records[c] = []; });
@@ -47,9 +55,8 @@ async function changesSince(conn, docId, since, excludeSeq) {
 }
 
 /** ดึงของใหม่ตั้งแต่ since — ใช้ตอน poll */
-async function pull(docId, since) {
-    const conn = await pool.getConnection();
-    try {
+async function pull(db, docId, since) {
+    return withConn(db, async conn => {
         const [docs] = await conn.query('SELECT seq, meta, settings, meta_seq FROM crm_doc WHERE doc_id = ?', [docId]);
         if (!docs.length) return null;
         const d = docs[0];
@@ -59,9 +66,7 @@ async function pull(docId, since) {
             if (Number(d.meta_seq) > since) { out.meta = parse(d.meta, {}); out.settings = parse(d.settings, {}); }
         }
         return out;
-    } finally {
-        conn.release();
-    }
+    });
 }
 
 /**
@@ -69,7 +74,7 @@ async function pull(docId, since) {
  * batch = { docId, since, by, upserts:{coll:[rec]}, deletes:{coll:[id]}, meta?, settings? }
  * คืน { seq, records } — records คือของคนอื่นที่เปลี่ยนหลัง since (ไม่รวมของ batch นี้)
  */
-async function push(batch) {
+async function push(db, batch) {
     const docId = String(batch.docId || '').slice(0, 40);
     if (!docId) throw Object.assign(new Error('ไม่มี docId'), { status: 400 });
     const since = Number(batch.since) || 0;
@@ -77,8 +82,7 @@ async function push(batch) {
     const upserts = batch.upserts || {};
     const deletes = batch.deletes || {};
 
-    const conn = await pool.getConnection();
-    try {
+    return withConn(db, async conn => { try {
         await conn.beginTransaction();
         const [docs] = await conn.query('SELECT seq, meta_seq FROM crm_doc WHERE doc_id = ? FOR UPDATE', [docId]);
         let seq;
@@ -137,20 +141,17 @@ async function push(batch) {
     } catch (e) {
         await conn.rollback().catch(() => {});
         throw e;
-    } finally {
-        conn.release();
-    }
+    } });
 }
 
 /** แทนที่ทั้งเอกสาร — ใช้โดย scripts/import-json.js ตอนย้ายข้อมูล/กู้จาก backup */
-async function replaceAll(state) {
+async function replaceAll(db, state) {
     const docId = state.meta.docId;
     // หน้าเว็บต้องรู้ schema ของข้อมูล ไม่งั้น migrate() จะแปลงซ้ำ (เช่น ย้ายรหัสขั้นการขาย) — เก็บไว้ใน meta
     const meta = Object.assign({}, state.meta, { _schema: state.schema || 4 });
     delete meta.updatedAt; delete meta.editsSinceSave;
     state = Object.assign({}, state, { meta });
-    const conn = await pool.getConnection();
-    try {
+    return withConn(db, async conn => { try {
         await conn.beginTransaction();
         const [docs] = await conn.query('SELECT seq FROM crm_doc WHERE doc_id = ? FOR UPDATE', [docId]);
         const newSeq = (docs.length ? Number(docs[0].seq) : 0) + 1;
@@ -180,9 +181,7 @@ async function replaceAll(state) {
     } catch (e) {
         await conn.rollback().catch(() => {});
         throw e;
-    } finally {
-        conn.release();
-    }
+    } });
 }
 
 module.exports = { COLLS, loadDoc, pull, push, replaceAll, firstDocId };

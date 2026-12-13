@@ -38,7 +38,7 @@ node scripts/import-json.js <ไฟล์.json|.html> --yes    # แทนที
 หน้าเว็บ (`public/`) + API (`src/worker.js`) อยู่ใน Worker ตัวเดียว ไม่หลับเครื่องแบบ Render free
 ฐานข้อมูลยังเป็น MariaDB เดิม ต่อผ่าน **Hyperdrive** · ปิดการเข้าถึงด้วย **Cloudflare Access** (OTP ทางอีเมล) แล้วค่อยใส่ PIN
 
-URL: `https://andamantech-crm.<บัญชี>.workers.dev` · ตั้งค่าทั้งหมดอยู่ที่ `wrangler.jsonc`
+URL: https://andamantech-crm.andamantech-crm.workers.dev · ตั้งค่าทั้งหมดอยู่ที่ `wrangler.jsonc`
 
 ### ตั้งครั้งแรก
 
@@ -53,7 +53,7 @@ URL: `https://andamantech-crm.<บัญชี>.workers.dev` · ตั้งค�
    npx wrangler hyperdrive create andamantech-crm-db --caching-disabled \
      --connection-string="mysql://crm_app:<รหัส>@141.98.17.115:3306/andamantech_crm"
    ```
-   เอา `id` ที่ได้ไปแทน `REPLACE_WITH_HYPERDRIVE_ID` ใน `wrangler.jsonc`
+   สร้างแล้ว 2026-12-13: `andamantech-crm-db` id `7e054085323346199ec7ce31b66badb1` (ใส่ใน `wrangler.jsonc` แล้ว) · origin connection limit 5
 4. secret — **ใช้ค่าเดียวกับบน Render** token ที่ทีมถืออยู่จะใช้ต่อได้ ไม่ต้องใส่ PIN ใหม่ทุกคน (ยกเว้นตอนเปลี่ยน URL)
    ```bash
    npx wrangler secret put JWT_SECRET

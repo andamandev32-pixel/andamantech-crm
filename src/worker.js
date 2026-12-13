@@ -79,7 +79,9 @@ async function requireAuth(c, next) {
     if (!h.startsWith('Bearer ')) return c.json({ error: 'กรุณาใส่รหัสเข้าใช้งาน', code: 'NO_TOKEN' }, 401);
     try {
         // HS256 + JWT_SECRET ค่าเดียวกับ Render → token ที่ทีมถืออยู่ใช้ต่อได้
-        c.set('user', await verify(h.slice(7), c.env.JWT_SECRET, 'HS256'));
+        // iat: false — jsonwebtoken (Express) ไม่ตรวจ iat ในอนาคต แต่ Hono ตรวจ ถ้าเปิดไว้ token ที่ออกจาก
+        // เครื่องที่นาฬิกาเร็วกว่า Cloudflare แม้ 1 วินาทีจะถูกปฏิเสธ (เจอตอนทดสอบบน workers.dev 13 ธ.ค. 69)
+        c.set('user', await verify(h.slice(7), c.env.JWT_SECRET, { alg: 'HS256', iat: false }));
     } catch (err) {
         const expired = err && err.name === 'JwtTokenExpired';
         return c.json({ error: expired ? 'หมดอายุการเข้าใช้งาน' : 'Token ไม่ถูกต้อง',

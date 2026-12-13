@@ -1,5 +1,5 @@
 // AndamanTech CRM บน Cloudflare Workers — หน้าเว็บ (public/) + API (/api/*) ใน Worker ตัวเดียว
-// URL: https://andamantech-crm.<บัญชี>.workers.dev  (ปิดด้วย Cloudflare Access — ดู README หัวข้อ Deploy)
+// URL: https://andamantech-crm.andamantech-crm.workers.dev  (ปิดด้วย Cloudflare Access — ดู README หัวข้อ Deploy)
 //
 // secret ตั้งด้วย wrangler ไม่เก็บใน git (ค่าเดียวกับบน Render เพื่อให้ token เดิมใช้ต่อได้):
 //   npx wrangler secret put JWT_SECRET
@@ -25,7 +25,7 @@
   // ต้องปิด cache: แอป poll ทุก 20 วินาที ถ้าได้ผลลัพธ์จาก cache จะไม่เห็นการแก้ของคนอื่น
   // รันในเครื่อง: ตั้ง env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=mysql://... แล้ว npm run dev
   "hyperdrive": [
-    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID" }
+    { "binding": "HYPERDRIVE", "id": "7e054085323346199ec7ce31b66badb1" }
   ],
 
   // จำกัดการเดา PIN ต่อ IP (แทน Map ในหน่วยความจำของ Express)

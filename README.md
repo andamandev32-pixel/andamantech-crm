@@ -64,6 +64,8 @@ URL: https://andamantech-crm.andamantech-crm.workers.dev · ตั้งค่�
 6. Cloudflare Access: dashboard → Workers → `andamantech-crm` → Settings → Domains & Routes → workers.dev → เปิด Cloudflare Access
    แล้วไปที่ Zero Trust → Access → Applications แก้ policy เป็น Allow เฉพาะอีเมลทีม · login method = One-time PIN
    (เพิ่ม/ลบคนในทีม = แก้รายชื่ออีเมลใน policy นี้)
+   **ต้องเพิ่ม policy Bypass** ให้ path `/mcp`, `/oauth/*`, `/.well-known/*` ไม่งั้น ChatGPT / Claude ต่อ connector ไม่ได้
+   (server ของแอปเหล่านั้นผ่าน OTP อีเมลไม่ได้ — path พวกนี้มี OAuth + PIN กันอยู่แล้ว) · `/authorize` ให้อยู่หลัง Access ได้
 7. Google Cloud Console → OAuth client ของปฏิทิน → เพิ่ม Authorized JavaScript origin เป็น URL workers.dev
 8. (แนะนำ) Workers → Settings → Builds → ต่อ GitHub repo นี้ ให้ push `main` แล้ว deploy เอง
 
@@ -72,8 +74,12 @@ URL: https://andamantech-crm.andamantech-crm.workers.dev · ตั้งค่�
 ```bash
 # ชี้ Hyperdrive ไปที่ MariaDB ที่จะทดสอบ (อย่าชี้ฐานจริงถ้าจะลองเขียนข้อมูล)
 export CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE="mysql://user:pass@127.0.0.1:3306/andamantech_crm"
-npx wrangler dev --var JWT_SECRET:dev_secret --var CRM_PIN:12345    # http://127.0.0.1:8787
+npx wrangler dev --env-file /dev/null --var PUBLIC_URL:http://localhost:8787 \
+  --var JWT_SECRET:dev_secret --var CRM_PIN:12345    # http://127.0.0.1:8787
 ```
+
+local Hyperdrive ต้องมีรหัสผ่านใน connection string · `--env-file /dev/null` กันไม่ให้ wrangler ดึง `.env` (ค่าฐานจริง) เข้า Worker
+ทดสอบ connector: `npx @modelcontextprotocol/inspector` → `http://localhost:8787/mcp`
 
 `npm run migrate` และ `npm run import` ยังรันจากเครื่องตรงเข้า DB ผ่าน `.env` เหมือนเดิม
 
@@ -82,6 +88,28 @@ npx wrangler dev --var JWT_SECRET:dev_secret --var CRM_PIN:12345    # http://127
 - จำกัดการเดา PIN ด้วย Rate Limiting binding: 10 ครั้ง / 60 วินาที / IP · ด่านแรกคือ Cloudflare Access
 - header ของไฟล์ static อยู่ใน `public/_headers` · ของ `/api/*` ใส่ใน `src/worker.js`
 - ไม่ได้ตั้ง `JWT_SECRET`/`CRM_PIN` → API ตอบ 500 `SERVER_CONFIG`
+
+## ต่อกับ ChatGPT / Claude (connector MCP)
+
+ให้ AI อ่านและแก้ข้อมูล CRM ได้ทั้งหมด (ลูกค้า ผู้ติดต่อ งานขาย การติดต่อ แผนงาน) ทีมเห็นการแก้ในหน้าเว็บภายใน 20 วินาที
+
+URL connector: **https://andamantech-crm.andamantech-crm.workers.dev/mcp**
+
+- **ChatGPT:** Settings → Apps & Connectors → Advanced settings → เปิด Developer mode → Create → ใส่ชื่อ "AndamanTech CRM" และ URL ข้างบน
+  → Authentication = OAuth → Create → หน้าอนุญาตของ CRM เปิดขึ้น ใส่ PIN ทีม → อนุญาต
+  แล้วในแชตเลือก connector นี้ (ปุ่ม + → Developer mode)
+- **Claude:** Settings → Connectors → Add custom connector → ใส่ URL ข้างบน → Connect → ใส่ PIN ทีม
+
+ตัวอย่างคำสั่ง: "ลูกค้า priority A ที่ยังไม่ติดต่อมีใครบ้าง", "การติดต่อที่เลยกำหนดตามของ ATS",
+"บันทึกว่าโทรหา รพ.ภัทร-ธนบุรี แล้ว เขาขอใบเสนอราคา ตั้งงานส่งใบเสนอราคาวันศุกร์", "ย้ายงาน MediQ ของ รพ.X ไป S4"
+
+ทำงานอย่างไร
+- `src/mcp/server.js` = tool ทั้งหมด (อ่าน 7 · เขียน 6 · ลบ 1) · `src/mcp/model.js` = enum, ฟิลด์, ค่าเริ่มต้น และผลข้างเคียง
+  ล้อตาม `public/index.html` (เปลี่ยน stage → `stageHistory`, บันทึกการติดต่อ → lead `new` เป็น `contacted`, ลบลูกค้า → ลบผู้ติดต่อ/การติดต่อ แต่เก็บงานขาย/แผนงาน)
+  **แก้ enum หรือฟิลด์ในหน้าเว็บเมื่อไหร่ ต้องแก้ `model.js` ด้วย**
+- เขียนผ่าน `store.push()` ตัวเดียวกับหน้าเว็บ · `crm_records.updated_by` = ชื่อแอป (เช่น `ChatGPT`) ดูย้อนหลังได้ว่า AI แก้อะไร
+- Auth: OAuth 2.1 (`@cloudflare/workers-oauth-provider`) · หน้า `/authorize` (`src/mcp/authorize.js`) ถาม PIN ทีม ใช้ rate limit ร่วมกับหน้าเว็บ
+  token/grant เก็บใน KV `OAUTH_KV` (เป็น hash) · เปลี่ยน `CRM_PIN` ไม่ตัด connector ที่ต่อแล้ว — ถ้าต้องการตัดทุกตัว ล้าง KV `OAUTH_KV`
 
 ## ประวัติ: Render (ปิดแล้ว)
 

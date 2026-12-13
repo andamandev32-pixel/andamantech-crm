@@ -15,3 +15,7 @@ DEPLOY-VERCEL.md
 
 .playwright-mcp/
 .vscode/
+
+# Cloudflare Workers (wrangler dev สร้างเอง / secret ตอนรันในเครื่อง)
+.wrangler/
+.dev.vars

@@ -1,0 +1,41 @@
+// AndamanTech CRM บน Cloudflare Workers — หน้าเว็บ (public/) + API (/api/*) ใน Worker ตัวเดียว
+// URL: https://andamantech-crm.<บัญชี>.workers.dev  (ปิดด้วย Cloudflare Access — ดู README หัวข้อ Deploy)
+//
+// secret ตั้งด้วย wrangler ไม่เก็บใน git (ค่าเดียวกับบน Render เพื่อให้ token เดิมใช้ต่อได้):
+//   npx wrangler secret put JWT_SECRET
+//   npx wrangler secret put CRM_PIN
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "andamantech-crm",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-12-01",
+  "compatibility_flags": ["nodejs_compat"],   // mysql2 ใช้ net/tls/crypto ของ Node
+
+  "workers_dev": true,
+  "preview_urls": false,                      // ไม่เปิด URL preview ที่ Access ไม่ได้คลุม
+
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api/*"]            // ไฟล์อื่นเสิร์ฟตรงจาก edge ไม่ผ่าน Worker
+  },
+
+  // MariaDB เดิม (141.98.17.115 / andamantech_crm) — user/password อยู่ใน Hyperdrive config ไม่ใช่ที่นี่
+  // สร้างด้วย: npx wrangler hyperdrive create andamantech-crm-db --connection-string="mysql://..." --caching-disabled
+  // ต้องปิด cache: แอป poll ทุก 20 วินาที ถ้าได้ผลลัพธ์จาก cache จะไม่เห็นการแก้ของคนอื่น
+  // รันในเครื่อง: ตั้ง env CLOUDFLARE_HYPERDRIVE_LOCAL_CONNECTION_STRING_HYPERDRIVE=mysql://... แล้ว npm run dev
+  "hyperdrive": [
+    { "binding": "HYPERDRIVE", "id": "REPLACE_WITH_HYPERDRIVE_ID" }
+  ],
+
+  // จำกัดการเดา PIN ต่อ IP (แทน Map ในหน่วยความจำของ Express)
+  "ratelimits": [
+    { "name": "PIN_LIMITER", "namespace_id": "4201", "simple": { "limit": 10, "period": 60 } }
+  ],
+
+  "vars": {
+    "JWT_EXPIRES": "30d"
+  },
+
+  "observability": { "enabled": true }
+}

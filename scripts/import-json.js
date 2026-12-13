@@ -40,13 +40,13 @@ function readState(file) {
 
     const store = require('../src/services/doc-store');
     const { pool } = require('../src/database/connection');
-    const other = await store.firstDocId();
+    const other = await store.firstDocId(pool);
     if (other && other !== state.meta.docId) {
         console.warn(`⚠ server มีเอกสาร ${other} อยู่แล้ว — ไฟล์นี้เป็น ${state.meta.docId} จะกลายเป็นเอกสารล่าสุดแทน`);
     }
     // meta ที่มีความหมายเฉพาะตอนส่งไฟล์ต่อ ไม่ต้องยกขึ้น server
     state.meta.editsSinceSave = 0;
-    const r = await store.replaceAll(state);
+    const r = await store.replaceAll(pool, state);
     console.log(`✅ นำเข้าแล้ว ${r.count} records  docId=${r.docId}  seq=${r.seq}`);
     await pool.end();
 })().catch(e => { console.error('❌', e.message); process.exit(1); });

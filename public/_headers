@@ -1,0 +1,11 @@
+# header ของไฟล์ static (ฝั่ง /api/* ใส่ใน src/worker.js)
+/*
+  X-Robots-Tag: noindex, nofollow
+  Referrer-Policy: no-referrer
+  Cross-Origin-Opener-Policy: same-origin-allow-popups
+
+/
+  Cache-Control: no-cache
+
+/index.html
+  Cache-Control: no-cache

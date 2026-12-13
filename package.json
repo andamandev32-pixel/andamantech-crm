@@ -3,24 +3,18 @@
   "version": "1.0.0",
   "private": true,
   "description": "AndamanTech Sales Pipeline CRM — Cloudflare Worker + MariaDB ผ่าน Hyperdrive (server เดียวกับ VMS, database แยก)",
-  "main": "src/server.js",
   "engines": {
     "node": ">=20"
   },
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "dev:express": "node --watch src/server.js",
-    "start": "node src/server.js",
     "migrate": "node src/database/migrate.js",
     "import": "node scripts/import-json.js"
   },
   "dependencies": {
-    "cors": "^2.8.5",
     "dotenv": "^16.4.7",
-    "express": "^4.21.2",
     "hono": "^5.0.2",
-    "jsonwebtoken": "^9.0.3",
     "mysql2": "^3.26.6"
   },
   "devDependencies": {

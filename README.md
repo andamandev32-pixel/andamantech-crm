@@ -3,17 +3,18 @@
 เว็บแอป Sales Pipeline ที่เก็บข้อมูลลงฐานข้อมูลกลาง เปิดจาก URL ไหนก็เห็นข้อมูลชุดเดียวกัน
 
 - **หน้าเว็บ:** `public/index.html` (มาจาก `sale-pipeline.html` + บล็อก SYNC)
-- **API:** Cloudflare Worker `src/worker.js` (เดิม Express `src/server.js` บน Render — ใช้คู่กันระหว่างย้าย)
+- **API:** Cloudflare Worker `src/worker.js` (หน้าเว็บกับ API อยู่ใน Worker ตัวเดียว)
 - **ฐานข้อมูล:** MariaDB `141.98.17.115` database `andamantech_crm` (เซิร์ฟเวอร์เดียวกับ VMS คนละ database)
 
-## รันในเครื่อง
+## ตั้งเครื่อง
 
 ```bash
-cp .env.example .env     # ใส่ DB_PASSWORD, JWT_SECRET, CRM_PIN
 npm install
+cp .env.example .env     # ใส่ DB_PASSWORD — ใช้กับ migrate / import เท่านั้น
 npm run migrate          # สร้าง database + ตาราง (รันซ้ำได้)
-npm run dev              # http://localhost:3000
 ```
+
+เปิดแอปในเครื่องดูหัวข้อ "รันในเครื่อง" ใต้ Deploy
 
 ## ย้ายข้อมูล / กู้จากสำรอง
 
@@ -33,9 +34,9 @@ node scripts/import-json.js <ไฟล์.json|.html> --yes    # แทนที
 - เน็ตหลุด: แก้ต่อได้ เก็บในเครื่องก่อน แล้วส่งขึ้นเองเมื่อกลับมาออนไลน์ (รอดการรีโหลด)
 - "บันทึกเป็นไฟล์ HTML" ยังใช้ได้ ได้ไฟล์สำรองที่เปิดแบบออฟไลน์ได้ (ไม่ต่อ server)
 
-## Deploy (Cloudflare Workers) — กำลังย้ายจาก Render
+## Deploy (Cloudflare Workers)
 
-หน้าเว็บ (`public/`) + API (`src/worker.js`) อยู่ใน Worker ตัวเดียว ไม่หลับเครื่องแบบ Render free
+หน้าเว็บ (`public/`) + API (`src/worker.js`) อยู่ใน Worker ตัวเดียว ไม่หลับเครื่อง
 ฐานข้อมูลยังเป็น MariaDB เดิม ต่อผ่าน **Hyperdrive** · ปิดการเข้าถึงด้วย **Cloudflare Access** (OTP ทางอีเมล) แล้วค่อยใส่ PIN
 
 URL: https://andamantech-crm.andamantech-crm.workers.dev · ตั้งค่าทั้งหมดอยู่ที่ `wrangler.jsonc`
@@ -54,7 +55,7 @@ URL: https://andamantech-crm.andamantech-crm.workers.dev · ตั้งค่�
      --connection-string="mysql://crm_app:<รหัส>@141.98.17.115:3306/andamantech_crm"
    ```
    สร้างแล้ว 2026-12-13: `andamantech-crm-db` id `7e054085323346199ec7ce31b66badb1` (ใส่ใน `wrangler.jsonc` แล้ว) · origin connection limit 5
-4. secret — **ใช้ค่าเดียวกับบน Render** token ที่ทีมถืออยู่จะใช้ต่อได้ ไม่ต้องใส่ PIN ใหม่ทุกคน (ยกเว้นตอนเปลี่ยน URL)
+4. secret — `CRM_PIN` คือ PIN ที่ทีมใช้เข้า · เปลี่ยน `JWT_SECRET` เมื่อไหร่ทุกคนต้องใส่ PIN ใหม่
    ```bash
    npx wrangler secret put JWT_SECRET
    npx wrangler secret put CRM_PIN
@@ -76,19 +77,13 @@ npx wrangler dev --var JWT_SECRET:dev_secret --var CRM_PIN:12345    # http://127
 
 `npm run migrate` และ `npm run import` ยังรันจากเครื่องตรงเข้า DB ผ่าน `.env` เหมือนเดิม
 
-### ข้อต่างจาก Express
+### หมายเหตุ
 
-- จำกัดการเดา PIN ด้วย Rate Limiting binding: 10 ครั้ง / 60 วินาที / IP (เดิม: ผิด 10 ครั้ง / 15 นาที ในหน่วยความจำ)
-  ด่านแรกคือ Cloudflare Access อยู่แล้ว คนนอกยิงมาไม่ถึง PIN
+- จำกัดการเดา PIN ด้วย Rate Limiting binding: 10 ครั้ง / 60 วินาที / IP · ด่านแรกคือ Cloudflare Access
 - header ของไฟล์ static อยู่ใน `public/_headers` · ของ `/api/*` ใส่ใน `src/worker.js`
-- ไม่ได้ตั้ง `JWT_SECRET`/`CRM_PIN` → API ตอบ 500 `SERVER_CONFIG` (Express ใช้วิธีไม่ยอม start)
+- ไม่ได้ตั้ง `JWT_SECRET`/`CRM_PIN` → API ตอบ 500 `SERVER_CONFIG`
 
-## Deploy (Render) — ใช้คู่กันจนกว่าจะย้ายเสร็จ แล้วปิด
+## ประวัติ: Render (ปิดแล้ว)
 
-URL: https://andamantech-sales.onrender.com (Render web service `andamantech-sales`, region singapore, free)
-ทั้งสองที่เขียนฐานข้อมูลเดียวกันได้พร้อมกัน (seq ล็อกด้วย transaction ใน DB)
-
-ดู `render.yaml` · secret ที่ต้องตั้งเองใน dashboard: `DB_USER`, `DB_PASSWORD`, `JWT_SECRET`, `CRM_PIN`
-
-หลังทีมย้ายครบ: suspend `andamantech-sales` และ static site `andamantech-crm` บน Render แล้วลบ
-`src/server.js`, `src/routes/`, `src/middleware/`, `render.yaml` และ dependency `express`, `cors`, `jsonwebtoken`
+ก่อน 13 ธ.ค. 2569 รันเป็น Express บน Render (web service `andamantech-sales` + static site `andamantech-crm`)
+ทั้งสองตัว suspend ไว้ ยังไม่ได้ลบ · โค้ด Express ดูได้จาก git history ก่อน commit ที่ลบออก

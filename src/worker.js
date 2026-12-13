@@ -2,7 +2,11 @@
  * AndamanTech CRM บน Cloudflare Workers
  *
  * หน้าเว็บ (public/) เสิร์ฟจาก Workers Static Assets — ไม่ผ่านไฟล์นี้
- * ไฟล์นี้รับเฉพาะ /api/* (wrangler.jsonc → assets.run_worker_first)
+ * ไฟล์นี้รับ /api/* (หน้าเว็บ), /mcp (connector ของ ChatGPT / Claude) และ OAuth
+ * (/authorize, /oauth/*, /.well-known/*) — wrangler.jsonc → assets.run_worker_first
+ *
+ * OAuthProvider ห่อทั้ง Worker: /mcp ต้องมี OAuth token (ได้จากหน้า /authorize ที่ถาม PIN ทีม)
+ * ส่วน /api/* ใช้ JWT จาก PIN แบบเดิม ไม่เกี่ยวกับ OAuth
  *
  * ข้อความ error และ code ห้ามเปลี่ยน เพราะหน้าเว็บอ่าน code อยู่ (NO_TOKEN, TOKEN_EXPIRED, NO_DOC ...)
  *
@@ -13,7 +17,11 @@
 import { Hono } from 'hono';
 import { sign, verify } from 'hono/jwt';
 import mysql from 'mysql2/promise';
+import { env as bootEnv } from 'cloudflare:workers';
+import { OAuthProvider, insufficientScope } from '@cloudflare/workers-oauth-provider';
 import store from './services/doc-store.js';
+import { handleMcp } from './mcp/server.js';
+import { authorizeGet, authorizePost, SCOPE } from './mcp/authorize.js';
 
 const app = new Hono();
 
@@ -37,11 +45,12 @@ async function openDb(env) {
 }
 
 /** เปิด connection ให้ handler แล้วปิดหลังส่งคำตอบ (ไม่ทำให้ผู้ใช้รอ) */
-async function withDb(c, fn) {
-    const db = await openDb(c.env);
+async function runDb(env, ctx, fn) {
+    const db = await openDb(env);
     try { return await fn(db); }
-    finally { c.executionCtx.waitUntil(db.end().catch(() => {})); }
+    finally { ctx.waitUntil(db.end().catch(() => {})); }
 }
+const withDb = (c, fn) => runDb(c.env, c.executionCtx, fn);
 
 /* ── auth ──────────────────────────────────────────────────── */
 
@@ -98,21 +107,28 @@ app.get('/api/health', async c => {
     return c.json({ status: ok ? 'ok' : 'database_error', timestamp: new Date().toISOString() }, ok ? 200 : 503);
 });
 
+/**
+ * ตรวจ PIN ทีม → 'ok' | 'bad' | 'many' — ใช้ทั้ง /api/auth/pin (หน้าเว็บ) และ /authorize (connector)
+ * PIN 5 หลักมีแค่ 100,000 แบบ ต้องจำกัดการเดา — ใช้ Rate Limiting binding เพราะ Map ในหน่วยความจำ
+ * ไม่แชร์กันระหว่าง isolate บน Workers · นับรวมกันทั้งสองทาง (key เดียวกันต่อ IP)
+ */
+async function checkPin(env, request, pin) {
+    const ip = request.headers.get('CF-Connecting-IP') || 'unknown';
+    if (env.PIN_LIMITER) {
+        const { success } = await env.PIN_LIMITER.limit({ key: 'pin:' + ip });
+        if (!success) return 'many';
+    }
+    return samePin(pin, env.CRM_PIN) ? 'ok' : 'bad';
+}
+
 app.post('/api/auth/pin', async c => {
     const bad = configError(c);
     if (bad) return bad;
-    // PIN 5 หลักมีแค่ 100,000 แบบ ต้องจำกัดการเดา — ใช้ Rate Limiting binding เพราะ Map ในหน่วยความจำ
-    // ไม่แชร์กันระหว่าง isolate บน Workers (ด่านแรกจริงคือ Cloudflare Access อยู่แล้ว)
-    const ip = c.req.header('CF-Connecting-IP') || 'unknown';
-    if (c.env.PIN_LIMITER) {
-        const { success } = await c.env.PIN_LIMITER.limit({ key: 'pin:' + ip });
-        if (!success) return c.json({ error: 'ใส่รหัสผิดหลายครั้งเกินไป ลองใหม่ในอีกสักครู่', code: 'TOO_MANY' }, 429);
-    }
     let body = {};
     try { body = await c.req.json(); } catch (e) { /* body ว่าง = PIN ผิด */ }
-    if (!samePin(body && body.pin, c.env.CRM_PIN)) {
-        return c.json({ error: 'รหัสไม่ถูกต้อง', code: 'BAD_PIN' }, 401);
-    }
+    const pin = await checkPin(c.env, c.req.raw, body && body.pin);
+    if (pin === 'many') return c.json({ error: 'ใส่รหัสผิดหลายครั้งเกินไป ลองใหม่ในอีกสักครู่', code: 'TOO_MANY' }, 429);
+    if (pin !== 'ok') return c.json({ error: 'รหัสไม่ถูกต้อง', code: 'BAD_PIN' }, 401);
     const now = Math.floor(Date.now() / 1000);
     const token = await sign({ sub: 'team', iat: now, exp: now + seconds(c.env.JWT_EXPIRES) }, c.env.JWT_SECRET, 'HS256');
     return c.json({ token });
@@ -155,4 +171,41 @@ app.post('/api/sync', async c => {
 
 app.all('/api/*', c => c.json({ error: 'ไม่พบ API นี้', code: 'NOT_FOUND' }, 404));
 
-export default app;
+/* ── connector (MCP) ───────────────────────────────────────── */
+
+// หน้าอนุญาตของ OAuth — ใส่ PIN ทีมแล้ว ChatGPT / Claude ได้ token ไปเรียก /mcp
+app.get('/authorize', c => {
+    if (!c.env.CRM_PIN) return c.text('server ยังไม่ได้ตั้ง CRM_PIN', 500);
+    return authorizeGet(c.req.raw, c.env);
+});
+app.post('/authorize', c => {
+    if (!c.env.CRM_PIN) return c.text('server ยังไม่ได้ตั้ง CRM_PIN', 500);
+    return authorizePost(c.req.raw, c.env, (req, pin) => checkPin(c.env, req, pin));
+});
+
+/** /mcp — OAuthProvider ตรวจ token แล้วก่อนถึงนี่ · ctx.props = ที่ /authorize เก็บไว้ ({ clientName }) */
+const mcpHandler = {
+    async fetch(request, env, ctx) {
+        if (!(ctx.auth && ctx.auth.scope.includes(SCOPE))) return insufficientScope(ctx.auth, [SCOPE]);
+        const clientName = (ctx.props && ctx.props.clientName) || 'AI';
+        return handleMcp(request, {
+            by: clientName,                                   // crm_records.updated_by — ดูย้อนหลังได้ว่า AI ตัวไหนแก้
+            withDb: fn => runDb(env, ctx, fn),
+        });
+    },
+};
+
+// URL สาธารณะของ Worker — OAuth ต้องรู้ resource ของตัวเองตั้งแต่ตอนโหลด (รันในเครื่อง: --var PUBLIC_URL:http://localhost:8787)
+const PUBLIC_URL = String(bootEnv.PUBLIC_URL || '').replace(/\/+$/, '');
+
+export default new OAuthProvider({
+    apiRoute: '/mcp',
+    apiHandler: mcpHandler,
+    defaultHandler: app,
+    authorizeEndpoint: '/authorize',
+    tokenEndpoint: '/oauth/token',
+    clientRegistrationEndpoint: '/oauth/register',   // ChatGPT / Claude ลงทะเบียนตัวเองตอนเพิ่ม connector
+    scopesSupported: [SCOPE, 'offline_access'],
+    requiredScopes: [SCOPE],
+    resourceMetadata: { resource: PUBLIC_URL + '/mcp', authorization_servers: [PUBLIC_URL] },
+});

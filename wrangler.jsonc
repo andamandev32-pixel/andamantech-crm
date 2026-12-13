@@ -1,4 +1,4 @@
-// AndamanTech CRM บน Cloudflare Workers — หน้าเว็บ (public/) + API (/api/*) ใน Worker ตัวเดียว
+// AndamanTech CRM บน Cloudflare Workers — หน้าเว็บ (public/) + API (/api/*) + connector MCP (/mcp) ใน Worker ตัวเดียว
 // URL: https://andamantech-crm.andamantech-crm.workers.dev  (ปิดด้วย Cloudflare Access — ดู README หัวข้อ Deploy)
 //
 // secret ตั้งด้วย wrangler ไม่เก็บใน git:
@@ -17,7 +17,8 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]            // ไฟล์อื่นเสิร์ฟตรงจาก edge ไม่ผ่าน Worker
+    // ไฟล์อื่นเสิร์ฟตรงจาก edge ไม่ผ่าน Worker · /mcp, /authorize, /oauth/*, /.well-known/* = connector + OAuth
+    "run_worker_first": ["/api/*", "/mcp", "/mcp/*", "/authorize", "/oauth/*", "/.well-known/*"]
   },
 
   // MariaDB เดิม (141.98.17.115 / andamantech_crm) — user/password อยู่ใน Hyperdrive config ไม่ใช่ที่นี่
@@ -33,8 +34,15 @@
     { "name": "PIN_LIMITER", "namespace_id": "4201", "simple": { "limit": 10, "period": 60 } }
   ],
 
+  // OAuth ของ connector (ChatGPT / Claude): client ที่ลงทะเบียน, grant, token (เก็บเป็น hash)
+  // สร้างแล้ว 2026-12-13 ด้วย: npx wrangler kv namespace create OAUTH_KV
+  "kv_namespaces": [
+    { "binding": "OAUTH_KV", "id": "dbfeec6f1e5143fd8d3bc40af9716491" }
+  ],
+
   "vars": {
-    "JWT_EXPIRES": "30d"
+    "JWT_EXPIRES": "30d",
+    "PUBLIC_URL": "https://andamantech-crm.andamantech-crm.workers.dev"   // resource ของ OAuth — รันในเครื่องใช้ --var PUBLIC_URL:http://localhost:8787
   },
 
   "observability": { "enabled": true }
